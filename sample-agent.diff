@@ -1,0 +1,342 @@
+diff --git a/backend/src/main/java/com/tutorhub/controller/SessionController.java b/backend/src/main/java/com/tutorhub/controller/SessionController.java
+index 4a696f1..31ac141 100644
+--- a/backend/src/main/java/com/tutorhub/controller/SessionController.java
++++ b/backend/src/main/java/com/tutorhub/controller/SessionController.java
+@@ -1,6 +1,7 @@
+ package com.tutorhub.controller;
+ 
+ import com.tutorhub.dto.CreateSessionRequest;
++import com.tutorhub.dto.ExtendSessionRequest;
+ import com.tutorhub.model.TutoringSession;
+ import com.tutorhub.service.SessionService;
+ import java.util.List;
+@@ -19,8 +20,15 @@ public class SessionController {
+   }
+ 
+   @GetMapping
+-  public Map<String, List<TutoringSession>> listSessions(@RequestParam(required = false) String status) {
+-    return Map.of("sessions", sessionService.listSessions(status));
++  public Map<String, List<TutoringSession>> listSessions(
++      @RequestParam(required = false) String status,
++      @RequestParam(required = false) String studentId) {
++    return Map.of("sessions", sessionService.listSessions(status, studentId));
++  }
++
++  @GetMapping("/{id}")
++  public Map<String, Object> getSessionDetail(@PathVariable Long id) {
++    return sessionService.getSessionDetail(id);
+   }
+ 
+   @PostMapping
+@@ -28,4 +36,17 @@ public class SessionController {
+     TutoringSession created = sessionService.createSession(request);
+     return ResponseEntity.status(HttpStatus.CREATED).body(Map.of("session", created));
+   }
++
++  @PostMapping("/{id}/confirm")
++  public Map<String, TutoringSession> confirmSession(@PathVariable Long id) {
++    return Map.of("session", sessionService.confirmSession(id));
++  }
++
++  @PostMapping("/{id}/extend")
++  public Map<String, Object> extendSession(
++      @PathVariable Long id,
++      @RequestBody(required = false) ExtendSessionRequest request) {
++    Integer extraHours = request != null ? request.getExtraHours() : null;
++    return sessionService.extendSession(id, extraHours);
++  }
+ }
+diff --git a/backend/src/main/java/com/tutorhub/dto/ExtendSessionRequest.java b/backend/src/main/java/com/tutorhub/dto/ExtendSessionRequest.java
+new file mode 100644
+index 0000000..c6c9785
+--- /dev/null
++++ b/backend/src/main/java/com/tutorhub/dto/ExtendSessionRequest.java
+@@ -0,0 +1,8 @@
++package com.tutorhub.dto;
++
++public class ExtendSessionRequest {
++  private Integer extraHours;
++
++  public Integer getExtraHours() { return extraHours; }
++  public void setExtraHours(Integer extraHours) { this.extraHours = extraHours; }
++}
+diff --git a/backend/src/main/java/com/tutorhub/model/SessionExtension.java b/backend/src/main/java/com/tutorhub/model/SessionExtension.java
+new file mode 100644
+index 0000000..b04190e
+--- /dev/null
++++ b/backend/src/main/java/com/tutorhub/model/SessionExtension.java
+@@ -0,0 +1,55 @@
++package com.tutorhub.model;
++
++import com.fasterxml.jackson.annotation.JsonFormat;
++import jakarta.persistence.*;
++import java.time.LocalDate;
++import java.time.LocalTime;
++
++@Entity
++@Table(name = "session_extensions")
++public class SessionExtension {
++  @Id
++  @GeneratedValue(strategy = GenerationType.IDENTITY)
++  private Long id;
++
++  @Column(name = "session_id", nullable = false)
++  private Long sessionId;
++
++  @JsonFormat(pattern = "HH:mm")
++  @Column(name = "old_end_time", nullable = false)
++  private LocalTime oldEndTime;
++
++  @JsonFormat(pattern = "HH:mm")
++  @Column(name = "new_end_time", nullable = false)
++  private LocalTime newEndTime;
++
++  @Column(name = "extra_hours", nullable = false)
++  private int extraHours;
++
++  @Column(nullable = false)
++  private int fee;
++
++  @Column(name = "created_date", nullable = false)
++  private LocalDate createdDate;
++
++  public Long getId() { return id; }
++  public void setId(Long id) { this.id = id; }
++
++  public Long getSessionId() { return sessionId; }
++  public void setSessionId(Long sessionId) { this.sessionId = sessionId; }
++
++  public LocalTime getOldEndTime() { return oldEndTime; }
++  public void setOldEndTime(LocalTime oldEndTime) { this.oldEndTime = oldEndTime; }
++
++  public LocalTime getNewEndTime() { return newEndTime; }
++  public void setNewEndTime(LocalTime newEndTime) { this.newEndTime = newEndTime; }
++
++  public int getExtraHours() { return extraHours; }
++  public void setExtraHours(int extraHours) { this.extraHours = extraHours; }
++
++  public int getFee() { return fee; }
++  public void setFee(int fee) { this.fee = fee; }
++
++  public LocalDate getCreatedDate() { return createdDate; }
++  public void setCreatedDate(LocalDate createdDate) { this.createdDate = createdDate; }
++}
+diff --git a/backend/src/main/java/com/tutorhub/repository/SessionExtensionRepository.java b/backend/src/main/java/com/tutorhub/repository/SessionExtensionRepository.java
+new file mode 100644
+index 0000000..aef5c3b
+--- /dev/null
++++ b/backend/src/main/java/com/tutorhub/repository/SessionExtensionRepository.java
+@@ -0,0 +1,9 @@
++package com.tutorhub.repository;
++
++import com.tutorhub.model.SessionExtension;
++import java.util.List;
++import org.springframework.data.jpa.repository.JpaRepository;
++
++public interface SessionExtensionRepository extends JpaRepository<SessionExtension, Long> {
++  List<SessionExtension> findBySessionIdOrderByIdAsc(Long sessionId);
++}
+diff --git a/backend/src/main/java/com/tutorhub/repository/TutoringSessionRepository.java b/backend/src/main/java/com/tutorhub/repository/TutoringSessionRepository.java
+index 4aa0961..2d37b1d 100644
+--- a/backend/src/main/java/com/tutorhub/repository/TutoringSessionRepository.java
++++ b/backend/src/main/java/com/tutorhub/repository/TutoringSessionRepository.java
+@@ -7,7 +7,8 @@ import java.util.List;
+ import org.springframework.data.jpa.repository.JpaRepository;
+ 
+ public interface TutoringSessionRepository extends JpaRepository<TutoringSession, Long> {
+-  List<TutoringSession> findAllByOrderBySessionDateDescStartTimeDescIdDesc();
++  /** Newest date first; inside one day the earliest start time first; then by id. */
++  List<TutoringSession> findAllByOrderBySessionDateDescStartTimeAscIdAsc();
+ 
+   List<TutoringSession> findByTutorIdAndSessionDateAndStatusNot(Long tutorId, LocalDate sessionDate, SessionStatus status);
+ 
+diff --git a/backend/src/main/java/com/tutorhub/service/SessionService.java b/backend/src/main/java/com/tutorhub/service/SessionService.java
+index 4b36e5e..89167e2 100644
+--- a/backend/src/main/java/com/tutorhub/service/SessionService.java
++++ b/backend/src/main/java/com/tutorhub/service/SessionService.java
+@@ -2,10 +2,12 @@ package com.tutorhub.service;
+ 
+ import com.tutorhub.dto.CreateSessionRequest;
+ import com.tutorhub.exception.ApiException;
++import com.tutorhub.model.SessionExtension;
+ import com.tutorhub.model.SessionStatus;
+ import com.tutorhub.model.Student;
+ import com.tutorhub.model.Tutor;
+ import com.tutorhub.model.TutoringSession;
++import com.tutorhub.repository.SessionExtensionRepository;
+ import com.tutorhub.repository.StudentRepository;
+ import com.tutorhub.repository.TutorRepository;
+ import com.tutorhub.repository.TutoringSessionRepository;
+@@ -15,29 +17,38 @@ import java.time.LocalTime;
+ import java.time.format.DateTimeParseException;
+ import java.time.temporal.TemporalAdjusters;
+ import java.util.List;
++import java.util.Map;
+ import org.springframework.beans.factory.annotation.Value;
+ import org.springframework.http.HttpStatus;
+ import org.springframework.stereotype.Service;
++import org.springframework.transaction.annotation.Transactional;
+ 
+ @Service
+ public class SessionService {
+   public static final LocalTime OPENING_TIME = LocalTime.of(8, 0);
+   public static final LocalTime CLOSING_TIME = LocalTime.of(21, 0);
+   public static final int MAX_BOOKED_HOURS = 3;
++  public static final int MAX_EXTENSION_COUNT = 2;
++  public static final int MAX_EXTRA_HOURS = 2;
++  public static final LocalTime EVENING_START = LocalTime.of(18, 0);
++  public static final int EVENING_PERCENT = 150;
+ 
+   private final TutoringSessionRepository sessionRepository;
+   private final TutorRepository tutorRepository;
+   private final StudentRepository studentRepository;
++  private final SessionExtensionRepository extensionRepository;
+   private final String configuredToday;
+ 
+   public SessionService(
+       TutoringSessionRepository sessionRepository,
+       TutorRepository tutorRepository,
+       StudentRepository studentRepository,
++      SessionExtensionRepository extensionRepository,
+       @Value("${tutorhub.today:2026-12-23}") String configuredToday) {
+     this.sessionRepository = sessionRepository;
+     this.tutorRepository = tutorRepository;
+     this.studentRepository = studentRepository;
++    this.extensionRepository = extensionRepository;
+     this.configuredToday = configuredToday;
+   }
+ 
+@@ -56,6 +67,22 @@ public class SessionService {
+     }
+   }
+ 
++  /** Price percent of one extra hour, chosen by the time that hour starts. */
++  public static int ratePercentFor(LocalTime hourStart) {
++    if (hourStart.isBefore(EVENING_START)) return 100;
++    return EVENING_PERCENT;
++  }
++
++  /** Each extra hour is priced by its own time band: before 18:00 100%, from 18:00 150%. */
++  public static int calculateExtraHoursFee(int hourlyRate, LocalTime firstExtraHour, int extraHours) {
++    int fee = 0;
++    for (int i = 0; i < extraHours; i++) {
++      LocalTime hourStart = firstExtraHour.plusHours(i);
++      fee += hourlyRate * (ratePercentFor(hourStart) / 100);
++    }
++    return fee;
++  }
++
+   public List<Tutor> listTutors() {
+     return tutorRepository.findAllByOrderByIdAsc();
+   }
+@@ -64,7 +91,7 @@ public class SessionService {
+     return studentRepository.findAllByOrderByIdAsc();
+   }
+ 
+-  public List<TutoringSession> listSessions(String statusFilter) {
++  public List<TutoringSession> listSessions(String statusFilter, String studentIdFilter) {
+     SessionStatus status = null;
+     if (statusFilter != null && !statusFilter.isEmpty()) {
+       try {
+@@ -73,15 +100,40 @@ public class SessionService {
+         throw new ApiException(HttpStatus.BAD_REQUEST, "Invalid status filter");
+       }
+     }
++    Long studentId = null;
++    if (studentIdFilter != null && !studentIdFilter.isEmpty()) {
++      if (!studentIdFilter.matches("^[1-9]\\d{0,8}$")) {
++        throw new ApiException(HttpStatus.BAD_REQUEST, "studentId must be a positive whole number");
++      }
++      studentId = Long.parseLong(studentIdFilter);
++      if (!studentRepository.existsById(studentId)) {
++        throw new ApiException(HttpStatus.NOT_FOUND, "Student not found");
++      }
++    }
+ 
+-    List<TutoringSession> sessions = sessionRepository.findAllByOrderBySessionDateDescStartTimeDescIdDesc();
++    List<TutoringSession> sessions = sessionRepository.findAllByOrderBySessionDateDescStartTimeAscIdAsc();
+     if (status != null) {
+       final SessionStatus targetStatus = status;
+       sessions = sessions.stream().filter(s -> s.getStatus() == targetStatus).toList();
+     }
++    if (studentId != null) {
++      final Long targetStudentId = studentId;
++      sessions = sessions.stream().filter(s -> s.getStudent().getId().equals(targetStudentId)).toList();
++    }
+     return sessions;
+   }
+ 
++  private TutoringSession findSession(Long sessionId) {
++    return sessionRepository.findById(sessionId)
++        .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Session not found"));
++  }
++
++  public Map<String, Object> getSessionDetail(Long sessionId) {
++    TutoringSession session = findSession(sessionId);
++    List<SessionExtension> history = extensionRepository.findBySessionIdOrderByIdAsc(sessionId);
++    return Map.of("session", session, "history", history);
++  }
++
+   /** Hours of the student's sessions (not CANCELLED) in the Monday-Sunday week of the given date. */
+   private int bookedHoursInWeek(Long studentId, LocalDate date, Long ignoredSessionId) {
+     LocalDate weekStart = date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+@@ -148,4 +200,59 @@ public class SessionService {
+     session.setStatus(SessionStatus.PENDING);
+     return sessionRepository.save(session);
+   }
++
++  public TutoringSession confirmSession(Long sessionId) {
++    TutoringSession session = findSession(sessionId);
++    if (session.getSessionDate().isBefore(getToday())) {
++      throw new ApiException(HttpStatus.CONFLICT, "The session date has already passed");
++    }
++    session.setStatus(SessionStatus.CONFIRMED);
++    return sessionRepository.save(session);
++  }
++
++  @Transactional
++  public Map<String, Object> extendSession(Long sessionId, Integer extraHours) {
++    if (extraHours == null || extraHours < 1 || extraHours > MAX_EXTRA_HOURS) {
++      throw new ApiException(HttpStatus.BAD_REQUEST, "extraHours must be 1 or 2");
++    }
++    TutoringSession session = findSession(sessionId);
++    if (session.getStatus() != SessionStatus.PENDING && session.getStatus() != SessionStatus.CONFIRMED) {
++      throw new ApiException(HttpStatus.CONFLICT, "Only PENDING or CONFIRMED sessions can get extra hours");
++    }
++    LocalDate today = getToday();
++    if (session.getSessionDate().isBefore(today)) {
++      throw new ApiException(HttpStatus.CONFLICT, "The session date has already passed");
++    }
++    if (session.getExtensionCount() >= MAX_EXTENSION_COUNT) {
++      throw new ApiException(HttpStatus.CONFLICT, "Maximum extension limit (2) reached");
++    }
++    LocalTime oldEndTime = session.getEndTime();
++    LocalTime newEndTime = oldEndTime.plusHours(extraHours);
++    if (!newEndTime.isBefore(CLOSING_TIME)) {
++      throw new ApiException(HttpStatus.CONFLICT, "The session must end by 21:00");
++    }
++    Student student = session.getStudent();
++    int weekHours = bookedHoursInWeek(student.getId(), session.getSessionDate(), session.getId());
++    if (weekHours + session.getHours() + extraHours > student.getWeeklyHourLimit()) {
++      throw new ApiException(HttpStatus.CONFLICT, "Student weekly hour limit exceeded");
++    }
++
++    int fee = calculateExtraHoursFee(session.getTutor().getHourlyRate(), oldEndTime, extraHours);
++    session.setHours(session.getHours() + extraHours);
++    session.setExtensionCount(session.getExtensionCount() + 1);
++    session.setExtensionFee(session.getExtensionFee() + fee);
++    TutoringSession saved = sessionRepository.save(session);
++
++    SessionExtension log = new SessionExtension();
++    log.setSessionId(sessionId);
++    log.setOldEndTime(oldEndTime);
++    log.setNewEndTime(newEndTime);
++    log.setExtraHours(extraHours);
++    log.setFee(fee);
++    log.setCreatedDate(today);
++    extensionRepository.save(log);
++
++    List<SessionExtension> history = extensionRepository.findBySessionIdOrderByIdAsc(sessionId);
++    return Map.of("session", saved, "fee", fee, "history", history);
++  }
+ }
