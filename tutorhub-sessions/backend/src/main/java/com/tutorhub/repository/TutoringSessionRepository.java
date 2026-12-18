@@ -7,7 +7,7 @@ import java.util.List;
 import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface TutoringSessionRepository extends JpaRepository<TutoringSession, Long> {
-  List<TutoringSession> findAllByOrderBySessionDateDescStartTimeDescIdDesc();
+  List<TutoringSession> findAllByOrderBySessionDateDescStartTimeAscIdAsc();
 
   List<TutoringSession> findByTutorIdAndSessionDateAndStatusNot(Long tutorId, LocalDate sessionDate, SessionStatus status);
 
@@ -15,4 +15,6 @@ public interface TutoringSessionRepository extends JpaRepository<TutoringSession
 
   List<TutoringSession> findByStudentIdAndSessionDateBetweenAndStatusNot(
       Long studentId, LocalDate from, LocalDate to, SessionStatus status);
+
+  List<TutoringSession> findBySessionDateBetween(LocalDate from, LocalDate to);
 }
